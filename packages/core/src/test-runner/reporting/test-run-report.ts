@@ -491,18 +491,13 @@ const buildDocument = (
   };
 };
 
-const buildProject = (
-  project: RunReportInput['projects'][number],
-  context: ManifestBuildContext,
-): TestRunReportProject => {
-  const plans = firstById(project.plans ?? [], (plan) => plan.documentId);
+function groupDocumentRuns(project: RunReportInput['projects'][number]) {
   const groups: WorkflowDocumentRunResult[][] = [];
   const byDocument = new Map<
     string,
     {
       currentGroup: WorkflowDocumentRunResult[];
       groupCount: number;
-      runCount: number;
       casesByRun: Map<string, RunReportCaseInput[]>;
     }
   >();
@@ -512,7 +507,6 @@ const buildProject = (
       entry = {
         currentGroup: [],
         groupCount: 1,
-        runCount: 0,
         casesByRun: new Map(),
       };
       byDocument.set(document.documentId, entry);
@@ -525,7 +519,11 @@ const buildProject = (
       groups.push(entry.currentGroup);
     }
     entry.currentGroup.push(document);
-    entry.runCount++;
+    if (entry.casesByRun.has(document.documentRunId)) {
+      throw new Error(
+        `Duplicate documentRunId ${document.documentRunId} for document ${document.documentId}.`,
+      );
+    }
     entry.casesByRun.set(document.documentRunId, []);
   }
 
@@ -539,15 +537,30 @@ const buildProject = (
       unstarted.set(outcome.documentId, cases);
       continue;
     }
-    if (entry.runCount > 1 && !outcome.documentRunId) {
+    if (entry.casesByRun.size > 1 && !outcome.documentRunId) {
       throw new Error(
         `Case ${outcome.caseId} must identify its documentRunId when a document has multiple attempts.`,
       );
     }
     const runId = outcome.documentRunId || entry.currentGroup[0].documentRunId;
-    entry.casesByRun.get(runId)?.push(outcome);
+    const cases = entry.casesByRun.get(runId);
+    if (!cases) {
+      throw new Error(
+        `Case ${outcome.caseId} references unknown documentRunId ${runId} for document ${outcome.documentId}.`,
+      );
+    }
+    cases.push(outcome);
   }
 
+  return { groups, byDocument, unstarted };
+}
+
+const buildProject = (
+  project: RunReportInput['projects'][number],
+  context: ManifestBuildContext,
+): TestRunReportProject => {
+  const plans = firstById(project.plans ?? [], (plan) => plan.documentId);
+  const { groups, byDocument, unstarted } = groupDocumentRuns(project);
   const documents = groups.map((group) => {
     const first = group[0];
     const last = group.at(-1)!;

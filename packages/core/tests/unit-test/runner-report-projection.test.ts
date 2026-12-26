@@ -500,6 +500,26 @@ describe('entry-independent report projection', () => {
     );
   });
 
+  test('rejects an unknown run instead of silently dropping its case', async () => {
+    const { report } = await input();
+    const project = report.projects[0];
+    project.cases = [
+      { ...project.cases[0], documentRunId: 'unknown', caseId: 'unmatched' },
+    ];
+    expect(() => buildTestRunReportDump(report, index)).toThrow(
+      /unmatched.*unknown/,
+    );
+  });
+
+  test('rejects duplicate run IDs within one document', async () => {
+    const { report } = await input();
+    const project = report.projects[0];
+    project.documents = [...project.documents, { ...project.documents[0] }];
+    expect(() => buildTestRunReportDump(report, index)).toThrow(
+      'Duplicate documentRunId',
+    );
+  });
+
   test('keeps first plans, outcome order and unstarted files when run IDs overlap', async () => {
     const { report } = await input();
     const project = report.projects[0];
@@ -525,7 +545,6 @@ describe('entry-independent report projection', () => {
       { ...second, documentId: 'other' },
       { ...missing, documentId: 'unstarted-a' },
       first,
-      { ...first, documentRunId: 'unknown', caseId: 'unmatched' },
       { ...missing, documentId: 'unstarted-b', caseId: second.caseId },
     ];
 
