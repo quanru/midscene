@@ -389,6 +389,14 @@ export async function streamScanTagsAsync(
   }
 }
 
+const imageScriptType = '<script type="midscene-image"';
+const imageScriptPrefix = `${imageScriptType} data-id="`;
+const imageIdPattern = /([a-zA-Z0-9_-]{1,128})">/;
+
+function imageScriptOpener(id: string) {
+  return `${imageScriptPrefix}${id}">`;
+}
+
 /**
  * Synchronously extract a specific image's base64 data from an HTML file by its id.
  * Uses streaming to avoid loading the entire file into memory.
@@ -401,7 +409,7 @@ export function extractImageByIdSync(
   htmlPath: string,
   imageId: string,
 ): string | null {
-  const targetTag = `<script type="midscene-image" data-id="${imageId}">`;
+  const targetTag = imageScriptOpener(imageId);
   const closeTag = htmlScriptCloseTag();
 
   let result: string | null = null;
@@ -421,7 +429,7 @@ function readIndexedImage(
   id: string,
   range: ImageRange,
 ): string {
-  const open = `<script type="midscene-image" data-id="${id}">`;
+  const open = imageScriptOpener(id);
   const close = htmlScriptCloseTag();
   const bytes = Buffer.allocUnsafe(open.length + range.length + close.length);
   const fd = openSync(filePath, 'r');
@@ -464,17 +472,15 @@ export function createInlineImageReader(
 
     const ranges = new Map<string, ImageRange>();
     let first: string | null = null;
-    const prefix = '<script type="midscene-image" data-id="';
+    const tags = new RegExp(imageScriptPrefix + imageIdPattern.source, 'g');
     streamScanTags(
       filePath,
-      prefix,
+      imageScriptPrefix,
       htmlScriptCloseTag(),
       (content, end) => {
         // Match the exact generated opener, like extractImageByIdSync. A malformed
         // earlier script may share its closing tag with the requested image.
-        const script = prefix + content;
-        const tags =
-          /<script type="midscene-image" data-id="([a-zA-Z0-9_-]{1,128})">/g;
+        const script = imageScriptPrefix + content;
         for (const match of script.matchAll(tags)) {
           const imageId = match[1];
           if (ranges.has(imageId)) continue;
@@ -514,7 +520,7 @@ export function streamImageScriptsToFile(
   writtenImageIds: Set<string> = new Set(),
 ): void {
   const { appendFileSync } = require('node:fs');
-  const openTag = '<script type="midscene-image"';
+  const openTag = imageScriptType;
   const closeTag = htmlScriptCloseTag();
 
   streamScanTags(srcFilePath, openTag, closeTag, (content) => {
@@ -529,8 +535,10 @@ export function streamImageScriptsToFile(
   });
 }
 
+const imageIdAfterType = new RegExp(`^ data-id="${imageIdPattern.source}`, 'i');
+
 function parseImageScriptId(contentAfterType: string): string | null {
-  const match = /^ data-id="([a-z0-9_-]{1,128})">/i.exec(contentAfterType);
+  const match = imageIdAfterType.exec(contentAfterType);
   return match?.[1] ?? null;
 }
 
@@ -539,7 +547,7 @@ export async function collectImageScriptIds(
   filePath: string,
 ): Promise<Set<string>> {
   const imageIds = new Set<string>();
-  const openTag = '<script type="midscene-image"';
+  const openTag = imageScriptType;
   const closeTag = htmlScriptCloseTag();
 
   await streamScanTagsAsync(filePath, openTag, closeTag, (content) => {
@@ -808,16 +816,7 @@ export function parseDumpScriptAttributes(
 }
 
 export function generateImageScriptTag(id: string, data: string): string {
-  // Do not use template string here, will cause bundle error with <script
-  const closeTag = htmlScriptCloseTag();
-  return (
-    // biome-ignore lint/style/useTemplate: <explanation>
-    '<script type="midscene-image" data-id="' +
-    id +
-    '">' +
-    escapeContent(data) +
-    closeTag
-  );
+  return imageScriptOpener(id) + escapeContent(data) + htmlScriptCloseTag();
 }
 
 /**
