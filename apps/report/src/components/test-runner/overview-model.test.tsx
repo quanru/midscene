@@ -379,6 +379,10 @@ describe('Project → File → Case overview', () => {
     expect(files[2].document?.plan).toBe(pending);
     expect(files.map((file) => file.cases.length)).toEqual([2, 0, 0]);
 
+    project.plans = [logical];
+    expect(projectsFor(dump)[0].files[0].document?.plan).toBe(logical);
+    project.plans = [];
+    expect(projectsFor(dump)[0].files[0].document?.plan).toBeUndefined();
     project.plans = [direct, logical];
     expect(projectsFor(dump)[0].files[0].document?.plan).toBe(direct);
   });

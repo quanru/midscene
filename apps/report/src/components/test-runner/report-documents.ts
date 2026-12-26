@@ -44,18 +44,20 @@ export function getReportDocuments(
         })),
     });
   }
+  function findPlan({ documentId, logicalDocumentId }: TestRunReportDocument) {
+    // A direct ID and a logical alias can both match. First in source order wins.
+    const direct = firstPlanIndex.get(documentId);
+    const alias =
+      logicalDocumentId === undefined
+        ? undefined
+        : firstPlanIndex.get(logicalDocumentId);
+    if (alias !== undefined && (direct === undefined || alias < direct))
+      return plans[alias];
+    return direct === undefined ? undefined : plans[direct];
+  }
+
   return documents.map((document) => {
-    // Either ID can match. Preserve the first match in project plan order.
-    const plan =
-      document.plan ??
-      plans[
-        Math.min(
-          firstPlanIndex.get(document.documentId) ?? plans.length,
-          firstPlanIndex.get(
-            document.logicalDocumentId ?? document.documentId,
-          ) ?? plans.length,
-        )
-      ];
+    const plan = document.plan ?? findPlan(document);
     if (!plan) return document;
     const caseIds = new Set(document.cases.map((item) => item.caseId));
     const missing = plan.cases.filter(
