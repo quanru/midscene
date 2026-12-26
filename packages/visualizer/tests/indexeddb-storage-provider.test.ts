@@ -104,3 +104,23 @@ describe('Playground message persistence', () => {
     expect(scan).toHaveBeenCalledWith('playground_messages');
   });
 });
+
+it('stores structured results without requiring JSON serialization', async () => {
+  const { provider } = setup();
+  const put = rs
+    .spyOn(IndexedDBManager.prototype, 'put')
+    .mockResolvedValue(undefined);
+  const item: InfoListItem = {
+    id: 'result-1',
+    type: 'result',
+    timestamp: new Date(),
+    content: 'done',
+    result: { result: 123n, error: null, reportHTML: '<html></html>' },
+  };
+  await provider.saveResult(item.id, item);
+  expect(put).toHaveBeenCalledWith('playground_results', {
+    id: item.id,
+    data: item,
+    timestamp: expect.any(Number),
+  });
+});
